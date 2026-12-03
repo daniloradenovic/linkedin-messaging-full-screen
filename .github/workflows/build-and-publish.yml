@@ -1,0 +1,169 @@
+# Builds and lints the extension on every push and pull request. On master, once the build passes, publishes the
+# version in package.json/manifest.json to the Chrome Web Store and to Firefox Add-ons, unless that version was
+# already published there. Publishing to a store is skipped, with a warning, until its secrets are set.
+#
+# Each store's publish job records a successful release with a git tag (chrome/v1.2.3, firefox/v1.2.3). A push that
+# doesn't bump the version therefore only builds, and if one store fails, re-running the workflow retries just that
+# store. To release, bump the version with `npm version <major|minor|patch>` and push to master.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions), see README.md for how to get them:
+#   CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, CHROME_PUBLISHER_ID
+#   AMO_JWT_ISSUER, AMO_JWT_SECRET
+
+name: Build and publish
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # never cancel a run that may be halfway through publishing
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHROME_EXTENSION_ID: fcmabommedlkihpccnlbfdgedlaonick
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # compiles the TypeScript and packages dist/*.zip for both stores (fails if the versions are out of sync)
+      - run: npm run build
+
+      - run: npm run lint
+
+      - id: version
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  publish-chrome:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: chrome-web-store
+    permissions:
+      contents: write # to push the release tag
+    env:
+      TAG: chrome/v${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: published
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "Version ${{ needs.build.outputs.version }} is already published to the Chrome Web Store ($TAG exists)"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$HAS_SECRETS" ]; then
+            echo "::warning::Not publishing to the Chrome Web Store: its repository secrets are not set (see README.md)"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          HAS_SECRETS: ${{ secrets.CHROME_REFRESH_TOKEN != '' && 'true' || '' }}
+
+      - if: steps.published.outputs.done != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - if: steps.published.outputs.done != 'true'
+        run: npm ci
+
+      - if: steps.published.outputs.done != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: extension-${{ needs.build.outputs.version }}
+          path: dist/
+
+      # uploads the package and submits it for review; it goes live once Google approves it
+      - if: steps.published.outputs.done != 'true'
+        run: npx chrome-webstore-upload --source dist/linkedin-messaging-full-screen-chrome.zip --extension-id "$CHROME_EXTENSION_ID"
+        env:
+          CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+
+      - if: steps.published.outputs.done != 'true'
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+  publish-firefox:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: firefox-add-ons
+    permissions:
+      contents: write # to push the release tag
+    env:
+      TAG: firefox/v${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: published
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "Version ${{ needs.build.outputs.version }} is already published to Firefox Add-ons ($TAG exists)"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$HAS_SECRETS" ]; then
+            echo "::warning::Not publishing to Firefox Add-ons: its repository secrets are not set (see README.md)"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          HAS_SECRETS: ${{ secrets.AMO_JWT_SECRET != '' && 'true' || '' }}
+
+      - if: steps.published.outputs.done != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - if: steps.published.outputs.done != 'true'
+        run: npm ci
+
+      - if: steps.published.outputs.done != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: extension-${{ needs.build.outputs.version }}
+          path: dist/
+
+      # submits the package with its source code to the listed channel; it goes live once Mozilla approves it,
+      # which can take days, so don't wait for the approval
+      - if: steps.published.outputs.done != 'true'
+        run: >-
+          npx web-ext sign
+          --channel listed
+          --source-dir dist/firefox
+          --upload-source-code dist/linkedin-messaging-full-screen-source.zip
+          --approval-timeout 0
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+
+      - if: steps.published.outputs.done != 'true'
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"

@@ -31,16 +31,14 @@ The following dependencies with their versions are required to build the plugin.
 Prior versions of these dependencies will likely work as well:
 
 - node 20.18.0+
-- typescript 5.6.2+
 - npm 10.8.2+
-- zip (Linux command line tool)
 
-To install `node` and all the `npm` modules,
+To install `node` and all the `npm` modules (including TypeScript),
 run the following in terminal (required only the first time):
 
 #### Linux
 ```
-apt-get install -y node
+apt-get install -y nodejs npm
 npm install
 ```
 
@@ -49,13 +47,45 @@ npm install
 brew install node
 npm install
 ```
+
+#### Build
 To build the plugin, run:
 ```
 npm run build
 ```
-This will create a **.zip** file which contains all the content required for the web store.
+This compiles the TypeScript and creates the following in the `dist` directory:
 
-#### To package sources for evaluation, which is necessary for Firefox Developer Hub, run:
-```shell
-zip source.zip linkedin-messaging-full-screen.ts icons/*.png manifest.json package.json package-lock.json tsconfig.json docs/img/*.png
+| File                                         | Purpose                                                       |
+|----------------------------------------------|---------------------------------------------------------------|
+| `linkedin-messaging-full-screen-chrome.zip`  | package for the Chrome Web Store                              |
+| `linkedin-messaging-full-screen-firefox.zip` | package for Firefox Add-ons                                   |
+| `linkedin-messaging-full-screen-source.zip`  | source code, which Firefox Add-ons asks for with each version |
+| `chrome/`, `firefox/`                        | the same packages unpacked                                    |
+
+`manifest.json` in the root directory contains the settings for both browsers. The build derives each browser's
+manifest from it, leaving out what only the other browser understands (see `scripts/package.mjs`).
+
+To check the Firefox package for problems the way Firefox Add-ons does, run `npm run lint` after the build.
+
+### Releasing a new version
+
+Bump the version in both `package.json` and `manifest.json`, commit and tag it with:
 ```
+npm version patch   # or minor, major
+git push
+```
+Once the build passes on `master`, the [Build and publish](.github/workflows/build-and-publish.yml) GitHub Actions
+workflow submits the new version to the Chrome Web Store and to Firefox Add-ons, where it goes live after the stores'
+review. A push that doesn't change the version only builds. Each store gets a `chrome/vX.Y.Z` or `firefox/vX.Y.Z`
+tag once the version is submitted there, so if one store fails, re-running the workflow retries only that store.
+
+The workflow needs these repository secrets (Settings -> Secrets and variables -> Actions):
+
+| Secret                                                                                        | Where to get it                                                                                                                                                               |
+|-----------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`                             | a Google Cloud OAuth client with the Chrome Web Store API enabled, see [this guide](https://github.com/fregante/chrome-webstore-upload-keys)                                    |
+| `CHROME_PUBLISHER_ID`                                                                          | Chrome Web Store [Developer Dashboard](https://chrome.google.com/webstore/devconsole) -> Account                                                                               |
+| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET`                                                             | Firefox Add-ons [API credentials](https://addons.mozilla.org/en-US/developers/addon/api/key/)                                                                                 |
+
+The publish jobs run in the `chrome-web-store` and `firefox-add-ons` GitHub environments, so you can require a manual
+approval before each release under Settings -> Environments.

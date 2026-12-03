@@ -1,17 +1,26 @@
 {
   "manifest_version": 3,
   "name": "LinkedIn Messaging Full Screen",
-  "version": "1.4",
+  "version": "1.4.0",
   "description": "Changes layout of LinkedIn Messaging to Full Screen",
   "browser_specific_settings": {
     "gecko": {
-      "id": "{fa5fb288-8086-474c-a472-3e7d8d5da34a}"
+      "id": "{fa5fb288-8086-474c-a472-3e7d8d5da34a}",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
     }
   },
   "content_scripts": [
     {
-      "matches": ["https://*.linkedin.com/*"],
-      "js": ["linkedin-messaging-full-screen.js"]
+      "matches": [
+        "https://*.linkedin.com/*"
+      ],
+      "js": [
+        "linkedin-messaging-full-screen.js"
+      ]
     }
   ],
   "icons": {

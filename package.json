@@ -3,11 +3,15 @@
   "version": "1.4.0",
   "description": "Changes layout of LinkedIn Messaging to Full Screen",
   "scripts": {
-    "build": "tsc && rm -f addon.zip && zip addon.zip linkedin-messaging-full-screen.js icons/*.png manifest.json"
+    "build": "tsc && node scripts/package.mjs",
+    "lint": "web-ext lint --source-dir dist/firefox",
+    "version": "node scripts/sync-version.mjs && git add manifest.json"
   },
   "author": "Danilo Radenovic",
   "license": "BSD-2-Clause",
   "devDependencies": {
-    "typescript": "^5.6.2"
+    "chrome-webstore-upload-cli": "4.0.2",
+    "typescript": "^5.6.2",
+    "web-ext": "10.8.0"
   }
 }

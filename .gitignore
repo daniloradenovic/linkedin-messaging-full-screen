@@ -9,7 +9,9 @@
 .idea/
 node_modules
 addon.zip
+web-ext-artifacts/
 linkedin-messaging-full-screen.iml
 linkedin-messaging-full-screen.js
-# use only icons from the subdirectories - icons/firefox, icons/chrome
-icons/*.png
+
+# build output
+dist/

@@ -1,6 +1,6 @@
 {
   "name": "linkedin-messaging-full-screen",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Changes layout of LinkedIn Messaging to Full Screen",
   "scripts": {
     "build": "tsc && rm -f addon.zip && zip addon.zip linkedin-messaging-full-screen.js icons/*.png manifest.json"

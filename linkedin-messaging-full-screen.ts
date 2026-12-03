@@ -14,6 +14,7 @@ const PILLS_ATTR = "data-lmfs-pills"            // Focused/Jobs/Unread/My Connec
 const SPLIT_ATTR = "data-lmfs-split"            // grid holding the threads list and the conversation
 const SPLIT_WRAP_ATTR = "data-lmfs-split-wrap"  // fixed-width container around that grid
 const COMPOSER_ATTR = "data-lmfs-composer"      // the "Write a message…" box together with the Send button row
+const MESSAGE_ATTR = "data-lmfs-message"        // a message in the conversation: "mine" or "theirs"
 
 const PRIMARY = `main#workspace section[aria-label="Primary content"]`
 const TOP_GAP = "8px"   // space between LinkedIn's top toolbar and the messaging box (24px by default)
@@ -98,6 +99,89 @@ html[${ACTIVE_ATTR}] [${SPLIT_ATTR}] {
    the Send button instead (see shadowCss), so give that space to the messages */
 html[${ACTIVE_ATTR}] [${COMPOSER_ATTR}] {
     padding-bottom: 12px !important;
+}
+
+/* chat application-style messages: my messages in bubbles on the right, the other person's on the left.
+   A message is [avatar, content], and the content is [header ("Name • 10:54 AM"), body (text, link previews...)] */
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] {
+    display: flex !important;
+    gap: 8px;
+    padding-left: 12px;
+    padding-right: 16px;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* the body becomes the bubble, as wide as its text up to 3/4 of the conversation */
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child {
+    width: fit-content;
+    max-width: min(75%, 900px);
+    padding: 8px 12px;
+    border-radius: 16px;
+    box-sizing: border-box;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child * {
+    background-color: transparent !important;
+}
+
+/* link previews: keep them small, their image is a 1:1 square by default */
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child:has(figure) {
+    max-width: min(75%, 560px);
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child figure,
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child a:has(> figure) {
+    aspect-ratio: auto !important;
+    height: auto !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}] > div:last-child > div:last-child img {
+    width: 100% !important;
+    max-height: 240px !important;
+    object-fit: cover !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="theirs"] > div:last-child > div:last-child {
+    background: #f1f1f1;
+    border-top-left-radius: 4px;
+}
+
+/* my messages: on the right, without my avatar and name (only the time is shown above the bubble) */
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] {
+    flex-direction: row-reverse !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:first-child {
+    display: none !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:last-child {
+    align-items: flex-end !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:last-child > div:first-child {
+    width: auto !important;
+    align-self: flex-end !important;
+    justify-items: end !important;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:last-child > div:first-child p {
+    white-space: nowrap;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:last-child > div:first-child a[href*="/in/"] {
+    display: none;
+}
+
+html[${ACTIVE_ATTR}] [${MESSAGE_ATTR}="mine"] > div:last-child > div:last-child {
+    background: #d8e8fb;
+    border-top-right-radius: 4px;
 }
 `
 
@@ -185,6 +269,42 @@ function markElements() {
     }
 }
 
+// The name of the logged-in user. The "Me" button in LinkedIn's top toolbar shows "Me" below the user's photo and is
+// labeled with the user's name followed by that text (e.g. "Jane Doe Me"), whatever the language.
+function myName(): string | null {
+    for (const el of document.querySelectorAll("header [aria-label]")) {
+        const label = el.getAttribute("aria-label") ?? ""
+        const text = el.textContent?.trim() ?? ""
+        if (text && el.querySelector("img") && label.endsWith(" " + text)) {
+            return label.slice(0, -(text.length + 1)).trim() || null
+        }
+    }
+    return null
+}
+
+// Marks each message in the open conversation as "mine" or "theirs". The page doesn't say who sent a message, so
+// the sender's name in the message header is compared with the logged-in user's name. Consecutive messages from the
+// same sender show the header only on the first one, so the others take the sender of the message before them.
+function markMessages() {
+    const me = myName()
+    const messageList = document.querySelector(`${PRIMARY} [role="list"][data-testid^="MessageList"]`)
+    if (!me || !messageList) return
+
+    let sender: string | null = null
+    for (const message of messageList.querySelectorAll(`[role="listitem"]`)) {
+        // skip what isn't a message, e.g. date separators: every message has a "Show message actions" button
+        const content = message.children[1]
+        if (!content || !message.querySelector(`[aria-label^="Show message actions"]`)) continue
+
+        const senderName = content.querySelector(`a[href*="/in/"]`)?.textContent?.trim()
+        if (senderName) sender = senderName
+        if (!sender) continue
+
+        const side = sender === me ? "mine" : "theirs"
+        if (message.getAttribute(MESSAGE_ATTR) !== side) message.setAttribute(MESSAGE_ATTR, side)
+    }
+}
+
 function update() {
     const onMessaging = location.pathname.startsWith("/messaging")
     document.documentElement.toggleAttribute(ACTIVE_ATTR, onMessaging)
@@ -192,6 +312,7 @@ function update() {
     if (onMessaging) {
         injectStyle()
         markElements()
+        markMessages()
     }
 }
 

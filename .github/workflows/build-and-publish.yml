@@ -4,11 +4,18 @@
 #
 # Each store's publish job records a successful release with a git tag (chrome/v1.2.3, firefox/v1.2.3). A push that
 # doesn't bump the version therefore only builds, and if one store fails, re-running the workflow retries just that
-# store. To release, bump the version with `npm version <major|minor|patch>` and push to master.
+# store.
 #
-# Required repository secrets (Settings > Secrets and variables > Actions), see README.md for how to get them:
-#   CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, CHROME_PUBLISHER_ID
-#   AMO_JWT_ISSUER, AMO_JWT_SECRET
+# To release, either:
+#   - run this workflow from the Actions tab ("Run workflow" on master) and pick patch, minor or major: it bumps the
+#     version, commits and tags the bump on master, then builds and publishes it ("none" publishes the current
+#     version without bumping it, e.g. to retry a failed store), or
+#   - bump the version locally with `npm version <patch|minor|major>` and push to master.
+#
+# Required settings (Settings > Secrets and variables > Actions), see README.md for how to get them:
+#   secrets:   CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN, CHROME_PUBLISHER_ID
+#              AMO_JWT_ISSUER, AMO_JWT_SECRET
+#   variables: CHROME_EXTENSION_ID
 
 name: Build and publish
 
@@ -17,6 +24,12 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Version to bump before publishing (none publishes the current version)
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
 
 permissions:
   contents: read
@@ -26,16 +39,45 @@ concurrency:
   # never cancel a run that may be halfway through publishing
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CHROME_EXTENSION_ID: fcmabommedlkihpccnlbfdgedlaonick
-
 jobs:
+  bump:
+    if: github.event_name == 'workflow_dispatch' && inputs.bump != 'none' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push the version bump commit and tag
+    outputs:
+      sha: ${{ steps.bump.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Bumps package.json, package-lock.json and manifest.json, commits and tags (vX.Y.Z), like it would locally.
+      # Pushes made with the workflow's token don't start new workflow runs, so this run builds and publishes it.
+      - id: bump
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "$BUMP"
+          git push --atomic origin HEAD:master "refs/tags/v$(node -p 'require("./package.json").version')"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          BUMP: ${{ inputs.bump }}
+
   build:
+    needs: bump
+    # runs also when the bump job is skipped (any run except a manual release with a bump)
+    if: ${{ !cancelled() && needs.bump.result != 'failure' }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump.outputs.sha || github.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -50,7 +92,9 @@ jobs:
       - run: npm run lint
 
       - id: version
-        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -60,7 +104,7 @@ jobs:
 
   publish-chrome:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     environment: chrome-web-store
     permissions:
@@ -69,18 +113,20 @@ jobs:
       TAG: chrome/v${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
 
       - id: published
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
             echo "Version ${{ needs.build.outputs.version }} is already published to the Chrome Web Store ($TAG exists)"
             echo "done=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$HAS_SECRETS" ]; then
-            echo "::warning::Not publishing to the Chrome Web Store: its repository secrets are not set (see README.md)"
+          elif [ -z "$HAS_SETTINGS" ]; then
+            echo "::warning::Not publishing to the Chrome Web Store: its repository secrets or the CHROME_EXTENSION_ID variable are not set (see README.md)"
             echo "done=true" >> "$GITHUB_OUTPUT"
           fi
         env:
-          HAS_SECRETS: ${{ secrets.CHROME_REFRESH_TOKEN != '' && 'true' || '' }}
+          HAS_SETTINGS: ${{ secrets.CHROME_REFRESH_TOKEN != '' && vars.CHROME_EXTENSION_ID != '' && 'true' || '' }}
 
       - if: steps.published.outputs.done != 'true'
         uses: actions/setup-node@v7
@@ -99,8 +145,9 @@ jobs:
 
       # uploads the package and submits it for review; it goes live once Google approves it
       - if: steps.published.outputs.done != 'true'
-        run: npx chrome-webstore-upload --source dist/linkedin-messaging-full-screen-chrome.zip --extension-id "$CHROME_EXTENSION_ID"
+        run: npx chrome-webstore-upload --source dist/linkedin-messaging-full-screen-chrome.zip --extension-id "$EXTENSION_ID"
         env:
+          EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
           CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
@@ -108,12 +155,12 @@ jobs:
 
       - if: steps.published.outputs.done != 'true'
         run: |
-          git tag "$TAG" "$GITHUB_SHA"
+          git tag "$TAG" "${{ needs.build.outputs.sha }}"
           git push origin "refs/tags/$TAG"
 
   publish-firefox:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     environment: firefox-add-ons
     permissions:
@@ -122,18 +169,20 @@ jobs:
       TAG: firefox/v${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
 
       - id: published
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
             echo "Version ${{ needs.build.outputs.version }} is already published to Firefox Add-ons ($TAG exists)"
             echo "done=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$HAS_SECRETS" ]; then
+          elif [ -z "$HAS_SETTINGS" ]; then
             echo "::warning::Not publishing to Firefox Add-ons: its repository secrets are not set (see README.md)"
             echo "done=true" >> "$GITHUB_OUTPUT"
           fi
         env:
-          HAS_SECRETS: ${{ secrets.AMO_JWT_SECRET != '' && 'true' || '' }}
+          HAS_SETTINGS: ${{ secrets.AMO_JWT_SECRET != '' && 'true' || '' }}
 
       - if: steps.published.outputs.done != 'true'
         uses: actions/setup-node@v7
@@ -165,5 +214,5 @@ jobs:
 
       - if: steps.published.outputs.done != 'true'
         run: |
-          git tag "$TAG" "$GITHUB_SHA"
+          git tag "$TAG" "${{ needs.build.outputs.sha }}"
           git push origin "refs/tags/$TAG"

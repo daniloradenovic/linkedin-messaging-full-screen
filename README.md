@@ -69,23 +69,35 @@ To check the Firefox package for problems the way Firefox Add-ons does, run `npm
 
 ### Releasing a new version
 
-Bump the version in both `package.json` and `manifest.json`, commit and tag it with:
-```
-npm version patch   # or minor, major
-git push
-```
-Once the build passes on `master`, the [Build and publish](.github/workflows/build-and-publish.yml) GitHub Actions
-workflow submits the new version to the Chrome Web Store and to Firefox Add-ons, where it goes live after the stores'
-review. A push that doesn't change the version only builds. Each store gets a `chrome/vX.Y.Z` or `firefox/vX.Y.Z`
-tag once the version is submitted there, so if one store fails, re-running the workflow retries only that store.
+Either way below, once the build passes on `master`, the [Build and publish](.github/workflows/build-and-publish.yml)
+GitHub Actions workflow submits the new version to the Chrome Web Store and to Firefox Add-ons, where it goes live
+after the stores' review.
 
-The workflow needs these repository secrets (Settings -> Secrets and variables -> Actions):
+* **From GitHub:** Actions -> Build and publish -> Run workflow (on `master`) -> pick `patch`, `minor` or `major`.
+  The workflow bumps the version in `package.json` and `manifest.json`, commits and tags the bump on `master`, then
+  builds and publishes it. Pick `none` to publish the current version without bumping it.
+* **Locally:** bump the version, commit and tag it, then push:
+  ```
+  npm version patch   # or minor, major
+  git push --follow-tags
+  ```
 
-| Secret                                                                                        | Where to get it                                                                                                                                                               |
-|-----------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`                             | a Google Cloud OAuth client with the Chrome Web Store API enabled, see [this guide](https://github.com/fregante/chrome-webstore-upload-keys)                                    |
-| `CHROME_PUBLISHER_ID`                                                                          | Chrome Web Store [Developer Dashboard](https://chrome.google.com/webstore/devconsole) -> Account                                                                               |
-| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET`                                                             | Firefox Add-ons [API credentials](https://addons.mozilla.org/en-US/developers/addon/api/key/)                                                                                 |
+A push that doesn't change the version only builds. Each store gets a `chrome/vX.Y.Z` or `firefox/vX.Y.Z` tag once
+the version is submitted there, so if one store fails, re-running the workflow retries only that store.
+
+The workflow needs these settings under Settings -> Secrets and variables -> Actions:
+
+| Name                                                               | Kind     | Where to get it                                                                                                                             |
+|--------------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------|
+| `CHROME_EXTENSION_ID`                                              | variable | the 32-letter ID of the item in the Chrome Web Store [Developer Dashboard](https://chrome.google.com/webstore/devconsole)                    |
+| `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` | secrets  | a Google Cloud OAuth client with the Chrome Web Store API enabled, see [this guide](https://github.com/fregante/chrome-webstore-upload-keys) |
+| `CHROME_PUBLISHER_ID`                                              | secret   | Chrome Web Store [Developer Dashboard](https://chrome.google.com/webstore/devconsole) -> Account                                            |
+| `AMO_JWT_ISSUER`, `AMO_JWT_SECRET`                                 | secrets  | Firefox Add-ons [API credentials](https://addons.mozilla.org/en-US/developers/addon/api/key/)                                               |
+
+The Chrome Web Store API can only update an existing item, so the very first version of a new Chrome Web Store item
+has to be uploaded by hand in the Developer Dashboard (which assigns the item its ID). If you submit a version by hand,
+tag it so that the workflow doesn't submit it again, e.g. `git tag chrome/v1.4.0 && git push origin chrome/v1.4.0`.
 
 The publish jobs run in the `chrome-web-store` and `firefox-add-ons` GitHub environments, so you can require a manual
-approval before each release under Settings -> Environments.
+approval before each release under Settings -> Environments. If `master` is a protected branch, allow GitHub Actions
+to push to it, or releasing from GitHub will fail at the version bump.

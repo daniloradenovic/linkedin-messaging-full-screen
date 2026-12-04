@@ -14,7 +14,7 @@ messages in the browser on a large screen (Desktop/Laptop).
 * Firefox
     * go to homepage of the extension on [Firefox Addons](https://addons.mozilla.org/en-US/firefox/addon/linkedin-messaging-full-screen/) and click **Add to Firefox**
 * Chrome
-    * go to homepage of the extension on [Chrome Web Store](https://chromewebstore.google.com/detail/linkedin-messaging-full-s/fcmabommedlkihpccnlbfdgedlaonick) and click **Add to Chrome**
+    * go to homepage of the extension on [Chrome Web Store](https://chromewebstore.google.com/detail/linkedin-messaging-full-s/jelnpiimldbcjbpjiknkemfacmhnoepp) and click **Add to Chrome**
 
 #### Development
 * Firefox

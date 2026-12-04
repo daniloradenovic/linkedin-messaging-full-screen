@@ -1,6 +1,6 @@
 {
   "name": "linkedin-messaging-full-screen",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Changes layout of LinkedIn Messaging to Full Screen",
   "scripts": {
     "build": "tsc && node scripts/package.mjs",

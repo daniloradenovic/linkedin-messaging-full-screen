@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LinkedIn Messaging Full Screen",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Changes layout of LinkedIn Messaging to Full Screen",
   "browser_specific_settings": {
     "gecko": {

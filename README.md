@@ -101,3 +101,6 @@ tag it so that the workflow doesn't submit it again, e.g. `git tag chrome/v1.4.0
 The publish jobs run in the `chrome-web-store` and `firefox-add-ons` GitHub environments, so you can require a manual
 approval before each release under Settings -> Environments. If `master` is a protected branch, allow GitHub Actions
 to push to it, or releasing from GitHub will fail at the version bump.
+
+### Privacy
+The extension doesn't collect or send any data, see [PRIVACY.md](PRIVACY.md).
